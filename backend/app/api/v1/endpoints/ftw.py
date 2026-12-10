@@ -10,6 +10,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_user, get_user_permissions, require_permission
+from app.core.event_bus import publish_event
 from app.db.session import get_db
 from app.models import (
     FtwConfig,
@@ -632,7 +633,26 @@ def submit_daily_ftw(
         )
 
     db.commit()
-    return _serialize_submission(_load_submission(db, sub.id))
+    loaded = _load_submission(db, sub.id)
+    if loaded:
+        publish_event(
+            "ftw.status.updated",
+            source="fit-to-work-app",
+            payload={
+                "submission_id": loaded.id,
+                "submission_number": loaded.submission_number,
+                "employee_code": loaded.employee.employee_code if loaded.employee else None,
+                "employee_email": loaded.employee.email if loaded.employee else None,
+                "employee_name": loaded.employee.full_name if loaded.employee else None,
+                "check_date": loaded.check_date.isoformat(),
+                "shift": loaded.shift,
+                "fitness_status": loaded.fitness_status,
+                "review_status": loaded.review_status,
+                "total_risk_points": loaded.total_risk_points,
+                "risk_flags": loaded.risk_flags or [],
+            },
+        )
+    return _serialize_submission(loaded)
 
 
 @router.get("/submissions", response_model=PaginatedResponse[FtwSubmissionOut])
@@ -829,7 +849,27 @@ def review_submission(
     sub.reviewed_at = datetime.now(timezone.utc)
     sub.review_notes = payload.review_notes.strip() if payload.review_notes else None
     db.commit()
-    return _serialize_submission(_load_submission(db, sub.id))
+    loaded = _load_submission(db, sub.id)
+    if loaded:
+        publish_event(
+            "ftw.status.updated",
+            source="fit-to-work-app",
+            payload={
+                "submission_id": loaded.id,
+                "submission_number": loaded.submission_number,
+                "employee_code": loaded.employee.employee_code if loaded.employee else None,
+                "employee_email": loaded.employee.email if loaded.employee else None,
+                "employee_name": loaded.employee.full_name if loaded.employee else None,
+                "check_date": loaded.check_date.isoformat(),
+                "shift": loaded.shift,
+                "fitness_status": loaded.fitness_status,
+                "review_status": loaded.review_status,
+                "total_risk_points": loaded.total_risk_points,
+                "risk_flags": loaded.risk_flags or [],
+                "reviewed_by_name": current_user.full_name,
+            },
+        )
+    return _serialize_submission(loaded)
 
 
 @router.get("/missing-today")
